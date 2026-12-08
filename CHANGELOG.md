@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## v1.0.1
 
 - `FURY_API_URL` and `FURY_PUSH_URL` point the CLI at another API and upload
   endpoint, as a URL or a host name, for staging and local servers. The URL
   may have a path, below which the CLI makes its requests.
+- `git rebuild` switched to a rolling timeout, counted from the last
+  byte received
 
 ## v1.0.0
 

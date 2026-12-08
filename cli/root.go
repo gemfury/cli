@@ -41,7 +41,8 @@ status tells whether a change was made.
 A request that reads is sent again when it is rate limited, the server
 is unavailable, or the connection fails: FURY_RETRIES times, after a
 wait of a few seconds, or as long as the server asks. A request that
-takes longer than --timeout fails with exit status 6.
+takes longer than --timeout fails with exit status 6, as does a build
+with no output for that long, which may otherwise run for any time.
 
 With --json, on the commands whose help lists it, the result is printed
 as JSON on stdout, and nothing else is. Every field of a record is
@@ -96,7 +97,7 @@ Exit status:
 
 	rootFlagSet := rootCmd.PersistentFlags()
 	rootFlagSet.StringVar(&flags.AuthToken, "api-token", "", "Authentication token; - reads it from stdin (or set FURY_TOKEN)")
-	rootFlagSet.DurationVar(&flags.HTTPTimeout, "timeout", 0, "Give up on a request after this long (default 30s, or 10m for an upload or download)")
+	rootFlagSet.DurationVar(&flags.HTTPTimeout, "timeout", 0, "Give up on a request after this long (default 30s, or 10m for an upload or download; a build, after this long without output)")
 	rootFlagSet.StringVarP(&flags.Account, "account", "a", "", "Account to act on, if not your own (or set FURY_ACCOUNT)")
 	rootFlagSet.BoolVarP(&flags.Yes, "yes", "y", false, "Answer yes to every confirmation")
 	rootFlagSet.BoolVar(&flags.NoInput, "no-input", false, "Never ask; fail where input is needed")

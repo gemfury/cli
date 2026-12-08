@@ -471,6 +471,7 @@ func TestCommandsInterrupted(t *testing.T) {
 		"sharing add":    {[]string{"sharing", "add", "a@example.com", "b@example.com"}, ""},
 		"sharing remove": {[]string{"sharing", "remove", "a@example.com", "b@example.com"}, ""},
 		"download":       {[]string{"beta", "download", "foo@1.0", "bar@1.0"}, ""},
+		"git rebuild":    {[]string{"git", "rebuild", "repo-name"}, gitRebuildStart},
 	} {
 		t.Run(name, func(t *testing.T) {
 			auth := terminal.TestAuther("user", "abc123", nil)

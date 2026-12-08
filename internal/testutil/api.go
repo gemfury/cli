@@ -110,6 +110,17 @@ func APIServerCustomTLS(t *testing.T, custom func(*http.ServeMux)) *httptest.Ser
 	return server
 }
 
+// APIServerCustomHTTP2 is APIServerCustomTLS that also serves HTTP/2, as
+// the transport of server.Client() then requests
+func APIServerCustomHTTP2(t *testing.T, custom func(*http.ServeMux)) *httptest.Server {
+	t.Helper()
+	server := httptest.NewUnstartedServer(apiMux(t, custom))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	return server
+}
+
 // apiMux is the handler of a test server: the custom handlers, then the
 // defaults for login and for any request that nothing else handles
 func apiMux(t *testing.T, custom func(*http.ServeMux)) *http.ServeMux {

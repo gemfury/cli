@@ -96,6 +96,13 @@ func (c *Client) newLongRequest(cc context.Context, method, rawPath string, impe
 	return req
 }
 
+// A stream, such as the output of a build, has an idle timeout instead
+func (c *Client) newStreamRequest(cc context.Context, method, rawPath string, impersonate bool) *request {
+	req := c.newRequest(cc, method, rawPath, impersonate)
+	req.timeout, req.idleTimeout = 0, c.Timeout
+	return req
+}
+
 func (c *Client) newPushRequest(cc context.Context, method, rawPath string, impersonate bool) *request {
 	req := c.makeRequest(cc, method, c.PushEndpoint, rawPath, impersonate)
 	req.timeout = c.LongTimeout
@@ -203,7 +210,12 @@ type request struct {
 	*http.Request
 	err error
 
+	// Non-stream timeout; 0 to disable
 	timeout time.Duration
+
+	// Of a stream: see idleTransport
+	idleTimeout time.Duration
+
 	onRetry func(string)
 	retries int
 }
@@ -280,7 +292,7 @@ func (r *request) doWithOutput(out io.Writer) error {
 // timeoutErr is ErrTimeout for a request, or the read of its response,
 // that timed out, or else err as it is
 func timeoutErr(err error) error {
-	if ne := net.Error(nil); errors.As(err, &ne) && ne.Timeout() {
+	if ne := net.Error(nil); errors.Is(err, ErrTimeout) || errors.As(err, &ne) && ne.Timeout() {
 		return ErrTimeout
 	}
 	return err
@@ -311,6 +323,68 @@ func (b timeoutBody) Read(p []byte) (int, error) {
 	return n, timeoutErr(err)
 }
 
+// idleTransport gives a request an idle timeout, which net/http has not:
+// it is cancelled, with ErrTimeout as the cause, once a wait for bytes of
+// its response, headers or body, is that long. The timer runs only during
+// such a wait, so not while the body is read slowly.
+type idleTransport struct {
+	http.RoundTripper
+	idle time.Duration
+}
+
+func (t idleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithCancelCause(req.Context())
+	body := &idleBody{ctx: ctx, cancel: cancel, idle: t.idle}
+	body.timer = time.AfterFunc(t.idle, func() { cancel(ErrTimeout) })
+
+	resp, err := t.RoundTripper.RoundTrip(req.WithContext(ctx))
+	body.timer.Stop()
+	if err != nil {
+		err = body.failure(err)
+		cancel(nil)
+		return nil, err
+	}
+
+	body.ReadCloser = resp.Body
+	resp.Body = body
+	return resp, nil
+}
+
+// idleBody is the response body of an idleTransport: each read of it is
+// such a wait, and closing it ends the request
+type idleBody struct {
+	io.ReadCloser
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	timer  *time.Timer
+	idle   time.Duration
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	b.timer.Reset(b.idle)
+	n, err := b.ReadCloser.Read(p)
+	b.timer.Stop()
+
+	if err != nil && err != io.EOF {
+		err = b.failure(err)
+	}
+	return n, err
+}
+
+func (b *idleBody) Close() error {
+	b.cancel(nil)
+	return b.ReadCloser.Close()
+}
+
+// failure is ErrTimeout for a request that its idle timeout cancelled,
+// which HTTP/2 reports as any cancellation, or else err as it is
+func (b *idleBody) failure(err error) error {
+	if errors.Is(context.Cause(b.ctx), ErrTimeout) {
+		return ErrTimeout
+	}
+	return err
+}
+
 // conduitStandard is the wrapper for net/http that builds each request, and
 // sends it with its timeout and retries. See DefaultConduit, the only one.
 type conduitStandard struct {
@@ -330,11 +404,14 @@ func (c *conduitStandard) NewRequest(cc context.Context, method, rawURL string, 
 	return req, nil
 }
 
-// Do sends the request, within its timeout. Only a request that reads, by
-// GET or HEAD, is sent again on a failure: an upload that was stored would
-// be refused as a duplicate, and its body cannot be replayed.
+// Do sends the request, within its timeout or its idle one. Only a request
+// that reads, by GET or HEAD, is sent again on a failure: an upload that was
+// stored would be refused as a duplicate, and its body cannot be replayed.
 func (c *conduitStandard) Do(r *request) (*http.Response, error) {
 	hc := &http.Client{Transport: c.Transport, Timeout: r.timeout}
+	if r.idleTimeout > 0 {
+		hc.Transport = idleTransport{c.Transport, r.idleTimeout}
+	}
 	if m := r.Method; (m != http.MethodGet && m != http.MethodHead) || r.retries == 0 {
 		return hc.Do(r.Request)
 	}

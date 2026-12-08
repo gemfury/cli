@@ -86,6 +86,6 @@ func (c *Client) GitRebuild(cc context.Context, out io.Writer, repo, revision st
 	if revision != "" {
 		path = path + "?build[revision]=" + url.QueryEscape(revision)
 	}
-	req := c.newRequest(cc, "POST", path, false)
+	req := c.newStreamRequest(cc, "POST", path, false)
 	return req.doWithOutput(out)
 }

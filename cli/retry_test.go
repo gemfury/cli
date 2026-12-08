@@ -185,6 +185,7 @@ func TestTimeout(t *testing.T) {
 	for name, args := range map[string][]string{
 		"request":  {"versions", "foo"},
 		"transfer": {"push", samplePackagePath()},
+		"stream":   {"git", "rebuild", "repo-name"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("FURY_RETRIES", "3")
